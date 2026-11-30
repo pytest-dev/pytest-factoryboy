@@ -26,6 +26,6 @@ repos:
       - id: pyupgrade
         args: [--py311-plus]
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: "81f5f4cd875cc74ecfdfae601ae47d3fd200ad8d"  # frozen: 0.13.10
+    rev: "81f5f4cd875cc74ecfdfae601ae47d3fd200ad8d" # frozen: 0.13.10
     hooks:
       - id: uv-lock
