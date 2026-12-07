@@ -2,7 +2,7 @@
 # See https://pre-commit.com/hooks.html for more hooks
 repos:
   - repo: https://github.com/psf/black-pre-commit-mirror
-    rev: a5439e9af2ff9371297bb1a76a01b8ad17989b88 # frozen: 26.10.1
+    rev: 0982bca89b7560234c1b1ff8f3144ef4165c232c  # frozen: 26.12.0
     hooks:
       - id: black
   - repo: https://github.com/pycqa/isort
@@ -26,6 +26,6 @@ repos:
       - id: pyupgrade
         args: [--py311-plus]
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: "00eaed0068329eb6ca6bcb8de7b46c372d8d1c19" # frozen: 0.13.9
+    rev: "a4082238db3c89d91d857df2399780762c2cdf73"  # frozen: 0.13.13
     hooks:
       - id: uv-lock
