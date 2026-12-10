@@ -73,7 +73,7 @@ class Request:
         if function in self.in_progress:
             raise CycleDetected()
         fixture = function.name
-        model, attr = fixture.split("__", 1)
+        model, attr = function.model, function.attr
         if function.is_related:
             deps = self.get_deps(request, fixture)
             if deps.intersection(self.get_current_deps(request)):

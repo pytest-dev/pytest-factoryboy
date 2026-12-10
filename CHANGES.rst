@@ -51,6 +51,7 @@ Removed
 
 Fixed
 +++++
+* Fix post-generation bookkeeping when the model fixture name passed to ``register`` contains the ``__`` separator: the model/attr pair was recovered by splitting the deferred function name on the first separator, so results were keyed under a wrong (usually nonexistent) model, which made the test setup fail with a fixture lookup error or invoked ``_after_postgeneration`` on an unrelated fixture's object.
 * Fix ``factory.Transformer`` declarations (e.g. ``factory.django.Password``) having their transformation applied twice when the object is created via the model fixture. `#269 <https://github.com/pytest-dev/pytest-factoryboy/issues/269>`_
 
 Security
