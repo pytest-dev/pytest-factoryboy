@@ -228,3 +228,30 @@ class OrderedFactory(factory.Factory):
 def test_ordered(ordered: Ordered):
     """Test post generation are ordered by creation counter."""
     assert ordered.value == "aaa"
+
+
+@register(_name="we__ird")
+class WeirdNameFactory(factory.Factory):
+    """Factory registered with a model fixture name containing the separator."""
+
+    class Meta:
+        model = Foo
+
+    value = 1
+    expected = 1
+
+    @factory.post_generation
+    def set1(foo: Foo, create: bool, value: object, **kwargs: object) -> str:
+        return "set to 1"
+
+    @classmethod
+    def _after_postgeneration(cls, obj: Foo, create: bool, results: Mapping[str, object] | None = None) -> None:
+        obj._postgeneration_results = results or {}
+        obj._create = create
+
+
+def test_separator_in_model_name(we__ird: Foo, factoryboy_request: Request):
+    """Post-generation bookkeeping is not broken by a separator in the model fixture name."""
+    assert not factoryboy_request.deferred
+    assert we__ird._create is True
+    assert we__ird._postgeneration_results["set1"] == "set to 1"
