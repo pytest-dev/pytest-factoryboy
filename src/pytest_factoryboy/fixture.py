@@ -265,6 +265,16 @@ def make_declaration_fixturedef(
 ) -> Callable[[SubRequest], object]:
     """Create the FixtureDef for a factory declaration."""
     if isinstance(value, (SubFactory, RelatedFactory)):
+        if isinstance(value, SubFactory) and (getattr(value, "_defaults", None) or getattr(value, "defaults", None)):
+            # Inline defaults on a SubFactory (for example SelfAttribute) can only be
+            # evaluated with the parent factory's context. Return the declaration itself
+            # so model_fixture leaves it to factory_boy instead of substituting the
+            # target's shared model fixture.
+            return create_fixture_with_related(
+                name=attr_name,
+                function=functools.partial(attr_fixture, value=value),
+            )
+
         subfactory_class: type[Factory[object]] = value.get_factory()
         subfactory_deps = get_deps(subfactory_class, factory_class)
 
