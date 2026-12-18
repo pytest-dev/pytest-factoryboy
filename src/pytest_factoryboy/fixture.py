@@ -95,6 +95,8 @@ WARN_FOR_MODEL_TYPES = frozenset({dict, list, set, tuple, frozenset})
 @dataclass(eq=False)
 class DeferredFunction(Generic[T, U]):
     name: str
+    model: str
+    attr: str
     factory: type[Factory[T]]
     is_related: bool
     function: Callable[[SubRequest], U]
@@ -529,6 +531,8 @@ def make_deferred_related(factory: type[Factory[T]], fixture: str, attr: str) ->
 
     return DeferredFunction(
         name=name,
+        model=fixture,
+        attr=attr,
         factory=factory,
         is_related=True,
         function=deferred_impl,
@@ -563,6 +567,8 @@ def make_deferred_postgen(
 
     return DeferredFunction(
         name=name,
+        model=fixture,
+        attr=attr,
         factory=factory_class,
         is_related=False,
         function=deferred_impl,
