@@ -52,6 +52,7 @@ Removed
 Fixed
 +++++
 * Fix ``factory.Transformer`` declarations (e.g. ``factory.django.Password``) having their transformation applied twice when the object is created via the model fixture. `#269 <https://github.com/pytest-dev/pytest-factoryboy/issues/269>`_
+* Fix ``factory.Trait`` parameters not being exposed as attribute fixtures so they can be overridden and parametrized. `#220 <https://github.com/pytest-dev/pytest-factoryboy/issues/220>`_
 
 Security
 ++++++++

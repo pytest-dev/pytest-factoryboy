@@ -211,3 +211,137 @@ class TestLazyFixture:
 
         """
         assert another_book.author.name == "Another Author"
+
+
+@dataclass
+class Article:
+    """Article model."""
+
+    comments: int
+    views: int
+
+
+@dataclass
+class BlogPost:
+    """Blog post model."""
+
+    article: Article
+
+
+class ArticleFactory(factory.Factory):
+    """Article factory."""
+
+    class Meta:
+        model = Article
+
+    class Params:
+        boring = factory.Trait(
+            comments=0,
+            views=0,
+        )
+
+    comments = 10
+    views = 1000
+
+
+class NestedTraitArticleFactory(ArticleFactory):
+    """Article factory with a trait activating another trait."""
+
+    class Params:
+        also_boring = factory.Trait(boring=True)
+
+
+class BlogPostFactory(factory.Factory):
+    """Blog post factory."""
+
+    class Meta:
+        model = BlogPost
+
+    article = factory.SubFactory(ArticleFactory)
+
+
+class BoringArticleFactory(ArticleFactory):
+    """Article factory with boring trait enabled by default."""
+
+    boring = True
+
+
+class TestTrait:
+    register(ArticleFactory)
+    register(NestedTraitArticleFactory, "nested_trait_article")
+    register(BlogPostFactory)
+    register(ArticleFactory, "registered_boring_article", boring=True)
+    register(BoringArticleFactory, "subclass_boring_article")
+
+    def test_trait_default(self, article: Article, article__boring: bool) -> None:
+        assert article__boring is False
+        assert article.comments == 10
+        assert article.views == 1000
+
+    @pytest.mark.parametrize("article__boring", [True])
+    def test_trait_parametrized(self, article: Article) -> None:
+        assert article.comments == 0
+        assert article.views == 0
+
+    @pytest.mark.parametrize("article__boring", [True])
+    @pytest.mark.parametrize("article__comments", [5])
+    def test_trait_and_attribute_parametrized(self, article: Article) -> None:
+        assert article.comments == 5
+        assert article.views == 0
+
+    @pytest.mark.parametrize("nested_trait_article__also_boring", [True])
+    def test_trait_activating_trait(self, nested_trait_article: Article) -> None:
+        assert nested_trait_article.comments == 0
+        assert nested_trait_article.views == 0
+
+    @pytest.mark.parametrize("article__boring", [LazyFixture(lambda: True)])
+    def test_trait_lazy_fixture(self, article: Article) -> None:
+        assert article.comments == 0
+        assert article.views == 0
+
+    @pytest.mark.parametrize("article__boring", [True])
+    def test_trait_on_subfactory(self, blog_post: BlogPost) -> None:
+        assert blog_post.article.comments == 0
+        assert blog_post.article.views == 0
+
+    def test_trait_in_register_override(self, registered_boring_article: Article) -> None:
+        assert registered_boring_article.comments == 0
+        assert registered_boring_article.views == 0
+
+    @pytest.mark.parametrize("registered_boring_article__boring", [False])
+    def test_trait_in_register_override_disabled(self, registered_boring_article: Article) -> None:
+        assert registered_boring_article.comments == 10
+        assert registered_boring_article.views == 1000
+
+    def test_trait_enabled_in_subclass(self, subclass_boring_article: Article) -> None:
+        assert subclass_boring_article.comments == 0
+        assert subclass_boring_article.views == 0
+
+    @pytest.mark.parametrize("subclass_boring_article__boring", [False])
+    def test_trait_disabled_in_subclass_parametrize(self, subclass_boring_article: Article) -> None:
+        assert subclass_boring_article.comments == 10
+        assert subclass_boring_article.views == 1000
+
+
+class TestTraitFixtureOverride:
+    @register
+    class ArticleFactory(factory.Factory):
+        class Meta:
+            model = Article
+
+        class Params:
+            boring = factory.Trait(
+                comments=0,
+                views=0,
+            )
+
+        comments = 10
+        views = 1000
+
+    @pytest.fixture
+    def article__boring(self) -> bool:
+        return True
+
+    def test_trait_fixture_override(self, article: Article) -> None:
+        assert article.comments == 0
+        assert article.views == 0

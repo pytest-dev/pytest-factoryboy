@@ -72,6 +72,7 @@ from factory.declarations import (
     PostGenerationMethodCall,
     RelatedFactory,
     SubFactory,
+    Trait,
 )
 from typing_extensions import ParamSpec
 
@@ -197,6 +198,28 @@ def register(
     return factory_class
 
 
+def get_trait_names(
+    factory_class: type[Factory[T]],
+    declarations: Mapping[str, object] | None = None,
+) -> list[str]:
+    """Return ``Trait`` parameter names not already present in factory declarations."""
+    if declarations is None:
+        declarations = factory_class._meta.declarations
+    return [
+        param
+        for param, value in factory_class._meta.parameters.items()
+        if param not in declarations and isinstance(value, Trait)
+    ]
+
+
+def get_factory_declarations(factory_class: type[Factory[T]]) -> dict[str, object]:
+    """Return factory declarations, including ``Trait`` parameters defaulted to ``False``."""
+    declarations: dict[str, object] = dict(factory_class._meta.declarations)
+    for param in get_trait_names(factory_class, declarations):
+        declarations[param] = False
+    return declarations
+
+
 def generate_fixtures(
     factory_class: type[Factory[T]],
     model_name: str,
@@ -207,7 +230,7 @@ def generate_fixtures(
     """Generate all the FixtureDefs for the given factory class."""
 
     related: list[str] = []
-    for attr, value in factory_class._meta.declarations.items():
+    for attr, value in get_factory_declarations(factory_class).items():
         value = overrides.get(attr, value)
         attr_name = SEPARATOR.join((model_name, attr))
         yield (
@@ -376,7 +399,9 @@ def get_deps(
         return True
 
     return [
-        SEPARATOR.join((model_name, attr)) for attr, value in factory_class._meta.declarations.items() if is_dep(value)
+        SEPARATOR.join((model_name, attr))
+        for attr, value in get_factory_declarations(factory_class).items()
+        if is_dep(value)
     ]
 
 
@@ -440,16 +465,20 @@ def model_fixture(request: SubRequest, factory_name: str) -> object:
     }
     NewFactory._meta.post_declarations = DeclarationSet()
 
-    # Collect keyword arguments for pre-declarations from their corresponding attribute fixtures (e.g. "user__password").
-    # By default, generated attribute fixtures return the factory's own declaration object unless overridden by
-    # a fixture or register(...) argument.
+    # Collect keyword arguments for pre-declarations and Trait parameters from their corresponding attribute fixtures
+    # (e.g. "user__password"). By default, pre-declaration attribute fixtures return the factory's own declaration
+    # object unless overridden by a fixture or register(...) argument, while Trait attribute fixtures default to
+    # False and are forwarded in kwargs via the pre_declarations guard below.
     kwargs = {}
-    for key in factory_class._meta.pre_declarations:
+    for key in (*factory_class._meta.pre_declarations, *get_trait_names(factory_class)):
         argname = "".join((prefix, key))
         if argname not in request._fixturedef.argnames:
             continue
         value = evaluate(request, request.getfixturevalue(argname))
-        if value is factory_class._meta.pre_declarations[key].declaration:
+        if (
+            key in factory_class._meta.pre_declarations
+            and value is factory_class._meta.pre_declarations[key].declaration
+        ):
             # The fixture still holds the factory's own declaration object, meaning it was not overridden.
             # We omit it from kwargs so factory_boy can evaluate the declaration natively as a default.
             #
