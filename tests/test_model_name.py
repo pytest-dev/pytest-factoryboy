@@ -134,9 +134,8 @@ def test_generic_model_with_register_override_no_warning(testdir):
     assert_outcomes(result, passed=1)
 
 
-def test_using_generic_model_name_for_subfactory_raises_warning(testdir):
+def test_subfactory_uses_registered_name_for_generic_model(testdir):
     testdir.makepyfile("""
-        import builtins
         from factory import Factory, SubFactory
         from pytest_factoryboy import register
 
@@ -155,14 +154,12 @@ def test_using_generic_model_name_for_subfactory_raises_warning(testdir):
             class Meta:
                 model = HTTPRequest
 
-            json = SubFactory(JSONPayloadFactory)  # this will raise a warning
+            json = SubFactory(JSONPayloadFactory)
 
-        def test_payload(http_request):
+        def test_payload(http_request, http_request_factory, JSONPayload):
+            assert http_request_factory().json is http_request.json is JSONPayload
             assert http_request.json["foo"] == "bar"
         """)
 
-    result = testdir.runpytest()
-    assert_outcomes(result, errors=1)
-    result.stdout.fnmatch_lines(
-        "*UserWarning: Using *class*dict* as model type for *JSONPayloadFactory* is discouraged*"
-    )
+    result = testdir.runpytest("-Werror")
+    assert_outcomes(result, passed=1)

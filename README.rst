@@ -149,6 +149,14 @@ Factory Fixture
         assert author.name == "Charles Dickens"
 
 
+When a factory fixture creates an object, each ``SubFactory`` with a registered
+target uses the same model instance as the corresponding fixture. For example,
+``book_factory().author is author`` when ``AuthorFactory`` is registered.
+Inline defaults on the ``SubFactory`` do not change that shared instance.
+Pass ``author=...`` or ``author__name=...`` to override it for a single call.
+Calling the original factory class, ``build()`` or ``stub()`` retains factory_boy's
+usual behavior.
+
 Integration
 -----------
 

@@ -109,7 +109,7 @@ register(EditionFactory)
 
 def test_factory(book_factory) -> None:
     """Test model factory fixture."""
-    assert book_factory == BookFactory
+    assert issubclass(book_factory, BookFactory)
 
 
 def test_model(book: Book):
@@ -211,3 +211,7 @@ class TestLazyFixture:
 
         """
         assert another_book.author.name == "Another Author"
+
+
+def test_factory_uses_registered_author(book_factory, book, author) -> None:
+    assert book_factory().author is book.author is author
