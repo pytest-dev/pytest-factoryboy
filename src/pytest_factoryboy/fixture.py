@@ -59,10 +59,12 @@ from dataclasses import dataclass
 from inspect import signature
 from types import MethodType
 from typing import TYPE_CHECKING, Generic, TypeVar, cast, overload
+from weakref import WeakKeyDictionary
 
 import factory
 import factory.enums
 import inflection
+import pytest
 from factory.base import Factory
 from factory.builder import BuildStep, DeclarationSet, StepBuilder
 from factory.declarations import (
@@ -89,6 +91,10 @@ T_co = TypeVar("T_co", covariant=True)
 P = ParamSpec("P")
 
 SEPARATOR = "__"
+
+# The first registration supplies the default target, even if later calls
+# register additional named variants of the same factory.
+_MODEL_FIXTURES: WeakKeyDictionary[type, str] = WeakKeyDictionary()
 WARN_FOR_MODEL_TYPES = frozenset({dict, list, set, tuple, frozenset})
 
 
@@ -194,6 +200,7 @@ def register(
     for name, fixture in fixture_defs.items():
         inject_into_caller(name, fixture, _caller_locals)
 
+    _MODEL_FIXTURES.setdefault(factory_class, model_name)
     return factory_class
 
 
@@ -226,6 +233,7 @@ def generate_fixtures(
             create_fixture_with_related(
                 name=factory_name,
                 function=functools.partial(factory_fixture, factory_class=factory_class),
+                related=target_attributes(factory_class),
             ),
         )
 
@@ -239,6 +247,27 @@ def generate_fixtures(
             related=related,
         ),
     )
+
+
+def _target_name(factory_class: type[Factory[T]]) -> str:
+    return _MODEL_FIXTURES.get(factory_class) or get_model_name(factory_class)
+
+
+def target_attributes(factory_class: type[Factory[T]]) -> list[str]:
+    """Expose target parameters to pytest without eagerly creating a SubFactory."""
+    names: list[str] = []
+    for declaration in factory_class._meta.declarations.values():
+        if not isinstance(declaration, SubFactory):
+            continue
+        target = declaration.get_factory()
+        name = _MODEL_FIXTURES.get(target)
+        if name is not None:
+            names.extend(
+                SEPARATOR.join((name, attr))
+                for attr, value in target._meta.declarations.items()
+                if not isinstance(value, (SubFactory, RelatedFactory))
+            )
+    return names
 
 
 def create_fixture_with_related(
@@ -265,33 +294,19 @@ def make_declaration_fixturedef(
 ) -> Callable[[SubRequest], object]:
     """Create the FixtureDef for a factory declaration."""
     if isinstance(value, (SubFactory, RelatedFactory)):
-        if isinstance(value, SubFactory) and (getattr(value, "_defaults", None) or getattr(value, "defaults", None)):
-            # Inline defaults on a SubFactory (for example SelfAttribute) can only be
-            # evaluated with the parent factory's context. Return the declaration itself
-            # so model_fixture leaves it to factory_boy instead of substituting the
-            # target's shared model fixture.
-            return create_fixture_with_related(
-                name=attr_name,
-                function=functools.partial(attr_fixture, value=value),
-            )
-
         subfactory_class: type[Factory[object]] = value.get_factory()
-        subfactory_deps = get_deps(subfactory_class, factory_class)
+        target = _target_name(subfactory_class)
+        subfactory_deps = get_deps(subfactory_class, factory_class, model_name=target)
 
-        args = list(subfactory_deps)
+        args = [*subfactory_deps, target]
         if isinstance(value, RelatedFactory):
-            related_model = get_model_name(subfactory_class)
-            args.append(related_model)
-            related.append(related_model)
+            related.append(target)
             related.append(attr_name)
             related.extend(subfactory_deps)
 
-        if isinstance(value, SubFactory):
-            args.append(inflection.underscore(subfactory_class._meta.model.__name__))
-
         return create_fixture_with_related(
             name=attr_name,
-            function=functools.partial(subfactory_fixture, factory_class=subfactory_class),
+            function=functools.partial(subfactory_fixture, fixture=target),
             dependencies=args,
         )
 
@@ -370,14 +385,14 @@ def get_deps(
     :return: List of the fixture argument names for dependency injection.
     """
     model_name = get_model_name(factory_class) if model_name is None else model_name
-    parent_model_name = get_model_name(parent_factory_class) if parent_factory_class is not None else None
+    parent_model_name = _target_name(parent_factory_class) if parent_factory_class is not None else None
 
     def is_dep(value: object) -> bool:
         if isinstance(value, RelatedFactory):
             return False
         if isinstance(value, SubFactory):
             subfactory_class: type[Factory[object]] = value.get_factory()
-            if get_model_name(subfactory_class) == parent_model_name:
+            if parent_model_name is not None and _target_name(subfactory_class) == parent_model_name:
                 return False
         if isinstance(value, PostGenerationDeclaration):
             # Dependency on extracted value
@@ -580,8 +595,36 @@ def make_deferred_postgen(
 
 
 def factory_fixture(request: SubRequest, factory_class: type[Factory[T]]) -> type[Factory[T]]:
-    """Factory fixture implementation."""
-    return factory_class
+    """Bind create calls to this test's shared SubFactory targets."""
+    targets = {
+        attr: value.get_factory()
+        for attr, value in factory_class._meta.declarations.items()
+        if isinstance(value, SubFactory)
+    }
+    if not targets:
+        return factory_class
+
+    class BoundFactory(factory_class):  # type: ignore[valid-type, misc]
+        @classmethod
+        def _generate(cls, strategy: str, params: Mapping[str, object]) -> T:
+            kwargs = dict(params)
+            if strategy == factory.enums.CREATE_STRATEGY:
+                for attr, target in targets.items():
+                    # An explicit child or nested override needs factory_boy's own builder.
+                    if attr in params or any(key.startswith(attr + SEPARATOR) for key in params):
+                        continue
+                    name = _MODEL_FIXTURES.get(target)
+                    if name is None:
+                        continue
+                    try:
+                        kwargs[attr] = request.getfixturevalue(name)
+                    except pytest.FixtureLookupError as exc:
+                        # Registration in another module need not be visible here.
+                        if exc.argname != name:
+                            raise
+            return cast("T", super()._generate(strategy, kwargs))
+
+    return BoundFactory
 
 
 def attr_fixture(request: SubRequest, value: T) -> T:
@@ -589,9 +632,8 @@ def attr_fixture(request: SubRequest, value: T) -> T:
     return value
 
 
-def subfactory_fixture(request: SubRequest, factory_class: type[Factory[object]]) -> object:
+def subfactory_fixture(request: SubRequest, fixture: str) -> object:
     """SubFactory/RelatedFactory fixture implementation."""
-    fixture = inflection.underscore(factory_class._meta.model.__name__)
     return request.getfixturevalue(fixture)
 
 
