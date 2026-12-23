@@ -72,6 +72,7 @@ from factory.declarations import (
     PostGenerationMethodCall,
     RelatedFactory,
     SubFactory,
+    Trait,
 )
 from typing_extensions import ParamSpec
 
@@ -197,6 +198,20 @@ def register(
     return factory_class
 
 
+def get_disabled_traits(factory_class: type[Factory[T]]) -> dict[str, object]:
+    """Get the traits that the factory does not enable itself, with their default value."""
+    return {
+        name: False
+        for name, param in factory_class._meta.parameters.items()
+        if isinstance(param, Trait) and name not in factory_class._meta.base_declarations
+    }
+
+
+def get_declarations(factory_class: type[Factory[T]]) -> dict[str, object]:
+    """Get everything that has an attribute fixture: the declarations of the factory and its traits."""
+    return {**factory_class._meta.declarations, **get_disabled_traits(factory_class)}
+
+
 def generate_fixtures(
     factory_class: type[Factory[T]],
     model_name: str,
@@ -207,7 +222,7 @@ def generate_fixtures(
     """Generate all the FixtureDefs for the given factory class."""
 
     related: list[str] = []
-    for attr, value in factory_class._meta.declarations.items():
+    for attr, value in get_declarations(factory_class).items():
         value = overrides.get(attr, value)
         attr_name = SEPARATOR.join((model_name, attr))
         yield (
@@ -376,7 +391,7 @@ def get_deps(
         return True
 
     return [
-        SEPARATOR.join((model_name, attr)) for attr, value in factory_class._meta.declarations.items() if is_dep(value)
+        SEPARATOR.join((model_name, attr)) for attr, value in get_declarations(factory_class).items() if is_dep(value)
     ]
 
 
@@ -440,16 +455,20 @@ def model_fixture(request: SubRequest, factory_name: str) -> object:
     }
     NewFactory._meta.post_declarations = DeclarationSet()
 
-    # Collect keyword arguments for pre-declarations from their corresponding attribute fixtures (e.g. "user__password").
+    # Collect keyword arguments for pre-declarations and traits from their corresponding attribute fixtures
+    # (e.g. "user__password").
     # By default, generated attribute fixtures return the factory's own declaration object unless overridden by
     # a fixture or register(...) argument.
+    pre_declarations = factory_class._meta.pre_declarations
+    defaults = {key: pre_declarations[key].declaration for key in pre_declarations}
+    defaults.update(get_disabled_traits(factory_class))
     kwargs = {}
-    for key in factory_class._meta.pre_declarations:
+    for key, default in defaults.items():
         argname = "".join((prefix, key))
         if argname not in request._fixturedef.argnames:
             continue
         value = evaluate(request, request.getfixturevalue(argname))
-        if value is factory_class._meta.pre_declarations[key].declaration:
+        if value is default:
             # The fixture still holds the factory's own declaration object, meaning it was not overridden.
             # We omit it from kwargs so factory_boy can evaluate the declaration natively as a default.
             #

@@ -211,3 +211,90 @@ class TestLazyFixture:
 
         """
         assert another_book.author.name == "Another Author"
+
+
+@dataclass
+class Article:
+    author: str | None
+    views: int
+
+
+@dataclass
+class Comment:
+    article: Article
+
+
+@register
+class ArticleFactory(factory.Factory):
+    class Meta:
+        model = Article
+
+    class Params:
+        boring = factory.Trait(views=0)
+        anonymous = factory.Trait(author=None)
+        ignored = factory.Trait(boring=True, anonymous=True)
+
+    author = "Jane"
+    views = 1000
+
+
+@register
+class CommentFactory(factory.Factory):
+    class Meta:
+        model = Comment
+
+    article = factory.SubFactory(ArticleFactory)
+
+
+class BoringArticleFactory(ArticleFactory):
+    boring = True
+
+
+register(ArticleFactory, "registered_boring_article", boring=True)
+register(BoringArticleFactory, "boring_by_default_article")
+
+
+class TestTraits:
+    """Every trait has an attribute fixture that enables or disables it."""
+
+    def test_disabled_by_default(self, article: Article, article__boring: bool) -> None:
+        assert article__boring is False
+        assert article == Article(author="Jane", views=1000)
+
+    @pytest.mark.parametrize("article__boring", [True])
+    def test_enabled(self, article: Article) -> None:
+        assert article == Article(author="Jane", views=0)
+
+    @pytest.mark.parametrize("article__ignored", [True])
+    def test_enabling_other_traits(self, article: Article) -> None:
+        assert article == Article(author=None, views=0)
+
+    @pytest.mark.parametrize(("article__boring", "article__views"), [(True, 5)])
+    def test_attribute_wins_over_trait(self, article: Article) -> None:
+        assert article == Article(author="Jane", views=5)
+
+    @pytest.mark.parametrize("article__boring", [True])
+    def test_subfactory(self, comment: Comment) -> None:
+        assert comment.article == Article(author="Jane", views=0)
+
+    def test_enabled_in_register(self, registered_boring_article: Article) -> None:
+        assert registered_boring_article.views == 0
+
+    @pytest.mark.parametrize("registered_boring_article__boring", [False])
+    def test_enabled_in_register_can_be_disabled(self, registered_boring_article: Article) -> None:
+        assert registered_boring_article.views == 1000
+
+    def test_enabled_in_factory(self, boring_by_default_article: Article) -> None:
+        assert boring_by_default_article.views == 0
+
+    @pytest.mark.parametrize("boring_by_default_article__boring", [False])
+    def test_enabled_in_factory_can_be_disabled(self, boring_by_default_article: Article) -> None:
+        assert boring_by_default_article.views == 1000
+
+    class TestFixtureOverride:
+        @pytest.fixture
+        def article__boring(self) -> bool:
+            return True
+
+        def test_enabled(self, article: Article) -> None:
+            assert article.views == 0
