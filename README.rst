@@ -113,6 +113,10 @@ Sub-factory attribute points to the model fixture of the sub-factory.
 Attributes of sub-factories are injected as dependencies to the model fixture and can be overridden_ via
 the parametrization.
 
+Factory Boy evaluates the contents of ``factory.List`` and ``factory.Dict``
+in the context of the parent factory. You can override the whole collection
+through its attribute fixture, for example ``batch__entries``.
+
 Related Factory
 ---------------
 

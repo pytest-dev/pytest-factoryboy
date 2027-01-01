@@ -51,6 +51,7 @@ Removed
 
 Fixed
 +++++
+* Let factory_boy evaluate ``factory.List`` and ``factory.Dict`` declarations without requiring fixtures named ``list`` or ``dict``. `#67 <https://github.com/pytest-dev/pytest-factoryboy/issues/67>`_
 * Fix ``factory.Transformer`` declarations (e.g. ``factory.django.Password``) having their transformation applied twice when the object is created via the model fixture. `#269 <https://github.com/pytest-dev/pytest-factoryboy/issues/269>`_
 
 Security
