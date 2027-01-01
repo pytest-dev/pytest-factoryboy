@@ -58,13 +58,15 @@ from collections.abc import (
 from dataclasses import dataclass
 from inspect import signature
 from types import MethodType
-from typing import TYPE_CHECKING, Generic, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Generic, TypeGuard, TypeVar, cast, overload
 
 import factory
 import factory.enums
 import inflection
 from factory.base import Factory
 from factory.builder import BuildStep, DeclarationSet, StepBuilder
+from factory.declarations import Dict as FactoryDict
+from factory.declarations import List as FactoryList
 from factory.declarations import (
     NotProvided,
     PostGeneration,
@@ -257,6 +259,12 @@ def create_fixture_with_related(
     return fixture
 
 
+def _is_subfactory(value: object) -> TypeGuard[SubFactory]:
+    # List and Dict inherit from SubFactory, but factory_boy must evaluate
+    # their contents in the parent context. They have no model fixture.
+    return isinstance(value, SubFactory) and not isinstance(value, (FactoryList, FactoryDict))
+
+
 def make_declaration_fixturedef(
     attr_name: str,
     value: object,
@@ -264,7 +272,7 @@ def make_declaration_fixturedef(
     related: list[str],
 ) -> Callable[[SubRequest], object]:
     """Create the FixtureDef for a factory declaration."""
-    if isinstance(value, (SubFactory, RelatedFactory)):
+    if _is_subfactory(value) or isinstance(value, RelatedFactory):
         subfactory_class: type[Factory[object]] = value.get_factory()
         subfactory_deps = get_deps(subfactory_class, factory_class)
 
@@ -365,7 +373,7 @@ def get_deps(
     def is_dep(value: object) -> bool:
         if isinstance(value, RelatedFactory):
             return False
-        if isinstance(value, SubFactory):
+        if _is_subfactory(value):
             subfactory_class: type[Factory[object]] = value.get_factory()
             if get_model_name(subfactory_class) == parent_model_name:
                 return False
